@@ -24,8 +24,7 @@ Secure-Digital-Communication-Platform-Backend/
 │   │
 │   ├── manage.py               # Django management utility
 │   ├── requirements.txt        # Python dependencies
-│   ├── .env.example            # Environment configuration template
-│   └── README.md               # Backend documentation
+│   └── .env.example             # Environment configuration template
 │
 ├── frontend/
 │   │
@@ -44,8 +43,7 @@ Secure-Digital-Communication-Platform-Backend/
 │   │
 │   ├── index.html               # Main HTML document
 │   ├── package.json             # Node.js dependencies and scripts
-│   ├── vite.config.js           # Vite configuration
-│   └── README.md                # Frontend documentation
+│   └── vite.config.js           # Vite documentation
 │
 └── README.md                    # Main project documentation
 ```
