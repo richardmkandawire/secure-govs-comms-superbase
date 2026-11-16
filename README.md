@@ -8,8 +8,6 @@ The platform consists of a React frontend and a Django REST Framework backend, s
 
 ## Project Structure
 
-## Project Structure
-
 The Secure Digital Communication Platform is organised into two main components: the backend and the frontend. Each component is maintained in its own directory to ensure modularity, maintainability and separation of responsibilities.
 
 ```text
