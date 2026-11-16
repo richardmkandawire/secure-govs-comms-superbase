@@ -1,0 +1,288 @@
+# Secure Digital Communication Platform
+
+**Secure Digital Communication Platform for Public Institutions (SecureGovComms)**
+
+A secure web-based communication platform designed to facilitate confidential messaging, secure file sharing, account management, organizational permissions, and administrative operations within public institutions.
+
+The platform consists of a React frontend and a Django REST Framework backend, supported by a MySQL database and WebSocket services for real-time communication.
+
+## Project Structure
+
+```text
+Secure-Digital-Communication-Platform-Backend/
+│
+├── backend/
+│   ├── README.md
+│   ├── manage.py
+│   ├── requirements.txt
+│   └── ...
+│
+├── frontend/
+│   ├── README.md
+│   ├── package.json
+│   ├── vite.config.js
+│   └── ...
+│
+└── README.md
+```
+
+## Technology Stack
+
+### Frontend
+
+- React 19 – User interface development.
+- Vite 8 – Frontend development and build tool.
+- Material UI – User interface components.
+- Emotion – CSS styling.
+- Recharts – Data visualization.
+
+### Backend
+
+- Python – Backend programming language.
+- Django 6.1 – Backend web framework.
+- Django REST Framework – RESTful API development.
+- Django Channels – WebSocket communication.
+- Simple JWT – Token-based authentication.
+- Django Session Authentication – Session-based authentication.
+- Django Allauth – Account and OAuth authentication.
+- MySQL – Relational database management system.
+- Redis – Optional channel layer for WebSocket communication.
+
+## System Requirements
+
+### Hardware Requirements
+
+- Computer with a modern multi-core processor.
+- Minimum 4 GB RAM.
+- Sufficient storage for the application and database.
+- Stable internet or local network connection.
+
+### Software Requirements
+
+- Windows, Linux, or macOS.
+- Python version supported by Django 6.1.
+- Node.js version supported by Vite 8.
+- npm.
+- MySQL Server.
+- Redis (optional for local single-process development).
+- Visual Studio Code or another suitable code editor.
+- Modern web browser.
+
+## Installation and Setup
+
+The frontend and backend must be configured and started separately.
+
+### 1. Backend Setup
+
+Navigate to the backend directory:
+
+```powershell
+cd backend
+```
+
+Create a Python virtual environment:
+
+```powershell
+python -m venv .venv
+```
+
+Activate the environment:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Install the required dependencies:
+
+```powershell
+python -m pip install -r requirements.txt
+```
+
+Create your environment configuration file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Configure the environment variables in `.env`, including:
+
+- `DJANGO_SECRET_KEY`
+- `FACE_ENCRYPTION_KEY`
+- `DB_NAME`
+- `DB_USER`
+- `DB_PASSWORD`
+- `DB_HOST`
+- `DB_PORT`
+
+Create the MySQL database and database user, ensuring that their credentials match your environment configuration.
+
+Generate a Fernet encryption key using:
+
+```powershell
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Keep all secrets private. Preserve existing encryption keys when redeploying because replacing them may make previously encrypted data inaccessible.
+
+Apply database migrations:
+
+```powershell
+python manage.py migrate
+```
+
+Check the Django configuration:
+
+```powershell
+python manage.py check
+```
+
+Start the backend development server:
+
+```powershell
+python manage.py runserver 127.0.0.1:8000
+```
+
+Backend API:
+
+`http://127.0.0.1:8000/`
+
+Django administration:
+
+`http://127.0.0.1:8000/admin/`
+
+### 2. Frontend Setup
+
+Open another terminal and navigate to the frontend directory:
+
+```powershell
+cd frontend
+```
+
+Install the required dependencies:
+
+```powershell
+npm install
+```
+
+Start the frontend development server:
+
+```powershell
+npm run dev
+```
+
+Open the URL provided by Vite, normally:
+
+`http://localhost:5173`
+
+The Vite development server proxies the following requests to the backend:
+
+- `/api`
+- `/accounts`
+- `/static`
+- `/media`
+- `/ws`
+
+Ensure that the Django backend is running before testing API-backed frontend functionality.
+
+## System Modules and API Endpoints
+
+The backend provides the following API areas:
+
+| Module | Endpoint | Description |
+|---|---|---|
+| Authentication | `/api/auth/` | Account registration, login and security workflows. |
+| Administration | `/api/admin/` | Administrative operations. |
+| Messaging | `/api/messaging/` | Conversations and messages. |
+| Notifications | `/api/notifications/` | Notification inbox and preferences. |
+| File Management | `/api/files/` | File operations and sharing. |
+| Audit Management | `/api/audit/` | Audit records and security reporting. |
+| OAuth Authentication | `/accounts/` | Django Allauth authentication routes. |
+
+### Real-Time Communication
+
+Django Channels provides WebSocket communication for real-time messaging.
+
+WebSocket routes are configured through `messaging.routing` and served through the ASGI application.
+
+Redis can be configured as the channel layer when running multiple application processes.
+
+### Notification Management
+
+The notification API supports:
+
+- `GET /api/notifications/` – Retrieve notifications.
+- `POST /api/notifications/read/` – Mark notifications as read.
+- `GET /api/notifications/preferences/` – Retrieve notification preferences.
+- `PATCH /api/notifications/preferences/` – Update notification preferences.
+
+Security notifications remain enabled even when message and account approval notifications are disabled.
+
+## Testing
+
+### Backend Testing
+
+Run the Django test suite from the backend directory:
+
+```powershell
+python manage.py test
+```
+
+### Frontend Testing
+
+The frontend currently provides the following scripts:
+
+```powershell
+npm run lint
+npm run build
+npm run preview
+```
+
+There is currently no frontend test script configured in `package.json`.
+
+## Production Deployment
+
+Before deploying the platform:
+
+1. Set `DJANGO_DEBUG=false`.
+2. Configure a strong Django secret key.
+3. Provide a valid encryption key.
+4. Configure production MySQL credentials.
+5. Configure allowed hosts and HTTPS origins.
+6. Configure email services where required.
+7. Configure Redis for multi-process WebSocket deployments.
+8. Build the frontend using `npm run build`.
+9. Serve the frontend production bundle using an appropriate web server.
+10. Configure API, authentication, media and WebSocket routing to the backend.
+11. Run the backend through a production ASGI server.
+12. Configure TLS to protect network communication.
+
+Do not use Django's development server or Vite's development server as production servers.
+
+## Security Considerations
+
+Security is a fundamental consideration in the development of this platform.
+
+The system includes authentication, organizational permissions, account security workflows, file operations and audit endpoints.
+
+Environment secrets and database credentials must never be committed to the repository.
+
+Encryption keys must be securely managed and preserved across deployments.
+
+Production deployments should use HTTPS, secure cookie settings, appropriate access controls and properly configured server infrastructure.
+
+## Project Information
+
+| Field | Details |
+|---|---|
+| Project Name | Secure Digital Communication Platform |
+| Short Name | SecureGovComms |
+| Project Domain | Security |
+| Project Type | Web-Based Application |
+| Frontend | React 19 |
+| Backend | Django REST Framework |
+| Database | MySQL |
+| Communication | REST API and WebSockets |
+| Academic Programme | Computer Science |
+
+## License
+This project is developed as an mini-project. Licensing and distribution terms should be established by the project owner.
