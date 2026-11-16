@@ -1,0 +1,37 @@
+# --- Core framework ---
+Django==6.1.2
+djangorestframework==3.18.3
+django-cors-headers==4.9.0
+asgiref==3.12.1
+
+# --- Authentication & security ---
+django-otp==1.7.4
+djangorestframework-simplejwt
+django-allauth
+django-axes==8.3.1
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.1.0
+cryptography
+webauthn
+
+# --- Real-time (WebSockets / ASGI) ---
+channels
+channels-redis
+daphne
+
+# --- Environment configuration ---
+python-dotenv
+
+# --- Biometric face verification (optional) ---
+opencv-python
+numpy
+
+# --- Database driver ---
+mysqlclient==2.3.0
+Pillow>=11.0
+
+# --- Transitive / system ---
+sqlparse==0.6.0
+tzdata==2026.5
+pycparser==3.11
+cffi==2.1.1
