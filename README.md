@@ -8,23 +8,68 @@ The platform consists of a React frontend and a Django REST Framework backend, s
 
 ## Project Structure
 
+## Project Structure
+
+The Secure Digital Communication Platform is organised into two main components: the backend and the frontend. Each component is maintained in its own directory to ensure modularity, maintainability and separation of responsibilities.
+
 ```text
 Secure-Digital-Communication-Platform-Backend/
 │
 ├── backend/
-│   ├── README.md
-│   ├── manage.py
-│   ├── requirements.txt
-│   └── ...
+│   │
+│   ├── config/                 # Django project configuration
+│   ├── users/                  # User registration and authentication
+│   ├── messaging/              # Messaging and conversations
+│   ├── files/                  # Secure file management
+│   ├── security/               # Security and access control
+│   ├── notifications/          # Notification management
+│   │
+│   ├── manage.py               # Django management utility
+│   ├── requirements.txt        # Python dependencies
+│   ├── .env.example            # Environment configuration template
+│   └── README.md               # Backend documentation
 │
 ├── frontend/
-│   ├── README.md
-│   ├── package.json
-│   ├── vite.config.js
-│   └── ...
+│   │
+│   ├── public/                 # Static public assets
+│   ├── src/
+│   │   ├── assets/             # Images, icons and other assets
+│   │   ├── components/         # Reusable UI components
+│   │   ├── pages/              # Application pages
+│   │   ├── services/           # API and backend communication
+│   │   ├── contexts/            # React context and state management
+│   │   ├── hooks/              # Custom React hooks
+│   │   ├── layouts/             # Application layouts
+│   │   ├── utils/               # Helper functions
+│   │   ├── App.jsx              # Main application component
+│   │   └── main.jsx             # Frontend entry point
+│   │
+│   ├── index.html               # Main HTML document
+│   ├── package.json             # Node.js dependencies and scripts
+│   ├── vite.config.js           # Vite configuration
+│   └── README.md                # Frontend documentation
 │
-└── README.md
+└── README.md                    # Main project documentation
 ```
+
+### Directory Description
+
+| Directory/File | Responsibility |
+|---|---|
+| `backend/config/` | Django settings, URLs and application configuration. |
+| `backend/users/` | User accounts and authentication. |
+| `backend/messaging/` | Conversations, messages and WebSocket communication. |
+| `backend/files/` | File uploads, storage and sharing operations. |
+| `backend/security/` | Security policies and access control. |
+| `backend/notifications/` | User notifications and preferences. |
+| `frontend/src/components/` | Reusable interface components. |
+| `frontend/src/pages/` | Application screens and pages. |
+| `frontend/src/services/` | API integration and communication with the backend. |
+| `frontend/src/contexts/` | Shared application state. |
+| `frontend/src/layouts/` | Application page layouts. |
+| `frontend/src/utils/` | Reusable utility functions. |
+
+*Note: The directory tree illustrates the intended organisation. Verify each folder and filename against the actual repository before treating it as the definitive implementation structure.*
 
 ## Technology Stack
 
