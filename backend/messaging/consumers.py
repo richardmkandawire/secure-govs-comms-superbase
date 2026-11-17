@@ -1,6 +1,7 @@
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.utils import timezone
+from security.classification import can_access_classification
 
 class ConversationConsumer(AsyncJsonWebsocketConsumer):
     async def connect(self):
@@ -56,6 +57,9 @@ class ConversationConsumer(AsyncJsonWebsocketConsumer):
         if not await self._is_member():
             await self.close(code=4403)
             return
+        classification = event.get("message", {}).get("classification", "PUBLIC")
+        if not await self._can_access_classification(classification):
+            return
         await self.send_json({"type": "message", "message": event["message"]})
 
     async def user_typing(self, event):
@@ -71,6 +75,8 @@ class ConversationConsumer(AsyncJsonWebsocketConsumer):
         await self.send_json({"type": "read_receipt", "username": event["username"]})
 
     async def reaction_update(self, event):
+        if not await self._is_member() or not await self._can_access_message(event["message_id"]):
+            return
         await self.send_json({
             "type": "reaction",
             "message_id": event["message_id"],
@@ -83,6 +89,16 @@ class ConversationConsumer(AsyncJsonWebsocketConsumer):
     def _is_member(self):
         from .models import Conversation
         return Conversation.objects.filter(pk=self.conv_id, memberships__user=self.user).exists()
+
+    @database_sync_to_async
+    def _can_access_classification(self, classification):
+        return can_access_classification(self.user, classification)
+
+    @database_sync_to_async
+    def _can_access_message(self, message_id):
+        from .models import Message
+        message = Message.objects.filter(pk=message_id).only("classification").first()
+        return bool(message and can_access_classification(self.user, message.classification))
 
     @database_sync_to_async
     def _mark_read(self):

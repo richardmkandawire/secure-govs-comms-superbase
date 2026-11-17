@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from accounts.models import User
 from accounts.permissions import module_permission
 from audit.utils import log_event
+from security.classification import accessible_classifications, can_access_classification
 from .models import FileShare, FileVersion, SharedFile
 from .scanning import scan_file
 from .serializers import FileShareSerializer, FileVersionSerializer, SharedFileSerializer
@@ -45,6 +46,8 @@ def _visible_file(user, pk):
     """A file the user owns or has been granted an active share to."""
     obj = SharedFile.objects.filter(pk=pk, is_deleted=False).first()
     if obj is None:
+        return None
+    if not can_access_classification(user, obj.classification):
         return None
     if obj.owner_id == user.id:
         return obj
@@ -97,8 +100,14 @@ class SharedFileListCreateView(APIView):
 
     def get(self, request):
         me = request.user
-        owned = list(SharedFile.objects.filter(owner=me, is_deleted=False))
-        shared_ids = _active_shares().filter(shared_with=me).values_list("file_id", flat=True)
+        allowed = accessible_classifications(me)
+        owned = list(
+            SharedFile.objects.filter(owner=me, is_deleted=False, classification__in=allowed)
+        )
+        shared_ids = _active_shares().filter(
+            shared_with=me,
+            file__classification__in=allowed,
+        ).values_list("file_id", flat=True)
         shared = list(
             SharedFile.objects.filter(id__in=shared_ids, is_deleted=False).exclude(owner=me)
         )
@@ -118,6 +127,17 @@ class SharedFileListCreateView(APIView):
         if error is not None:
             return error
 
+        classification = str(
+            request.data.get("classification", SharedFile.Classification.PUBLIC)
+        ).upper()
+        if classification not in SharedFile.Classification.values:
+            return Response({"detail": "Invalid classification."}, status=status.HTTP_400_BAD_REQUEST)
+        if not can_access_classification(request.user, classification):
+            return Response(
+                {"detail": "Your clearance does not allow this classification."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         obj = SharedFile.objects.create(
             owner=request.user,
             file=upload,
@@ -125,6 +145,7 @@ class SharedFileListCreateView(APIView):
             content_type=upload.content_type or "",
             size=upload.size,
             description=str(request.data.get("description", "") or "")[:500],
+            classification=classification,
         )
         _record_version(obj, request, note="Initial upload")
         _scan_and_store(obj, request)
@@ -146,6 +167,8 @@ class SharedFileDetailView(APIView):
 
     def delete(self, request, pk):
         obj = get_object_or_404(SharedFile, pk=pk, is_deleted=False)
+        if not can_access_classification(request.user, obj.classification):
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         if obj.owner_id != request.user.id and not _is_admin(request.user):
             return Response(
                 {"detail": "Only the owner can delete this file."},
@@ -205,6 +228,13 @@ class FileDownloadView(APIView):
         user = User.objects.filter(pk=user_id).first()
         if obj is None or user is None:
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        if obj.owner_id != user.id and not _active_shares().filter(
+            file=obj,
+            shared_with=user,
+        ).exists():
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not can_access_classification(user, obj.classification):
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         if obj.owner_id != user.id:
             share = _active_shares().filter(file=obj, shared_with=user).first()
             if share and share.access == FileShare.Access.VIEW:
@@ -230,7 +260,10 @@ class FileShareListCreateView(APIView):
     permission_classes = [IsAuthenticated, module_permission("files")]
 
     def get(self, request):
-        shares = FileShare.objects.filter(created_by=request.user).select_related("file", "shared_with")
+        shares = FileShare.objects.filter(
+            created_by=request.user,
+            file__classification__in=accessible_classifications(request.user),
+        ).select_related("file", "shared_with")
         return Response(FileShareSerializer(shares, many=True).data)
 
     def post(self, request):
@@ -243,6 +276,8 @@ class FileShareListCreateView(APIView):
                 {"detail": "You can only share files you own."},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        if not can_access_classification(request.user, obj.classification):
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
         recipient = None
         recipient_id = request.data.get("user_id")
@@ -250,6 +285,16 @@ class FileShareListCreateView(APIView):
             recipient = User.objects.filter(pk=recipient_id, is_active=True).first()
             if recipient is None:
                 return Response({"detail": "Recipient not found."}, status=status.HTTP_404_NOT_FOUND)
+            if not can_access_classification(recipient, obj.classification):
+                return Response(
+                    {"detail": "The recipient does not have clearance for this file."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        elif obj.classification != SharedFile.Classification.PUBLIC:
+            return Response(
+                {"detail": "Classified files cannot be shared with an open link."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         access = request.data.get("access") or FileShare.Access.DOWNLOAD
         if access not in [choice[0] for choice in FileShare.Access.choices]:
@@ -305,10 +350,22 @@ class LinkDownloadView(APIView):
                 {"detail": "This link is invalid or has expired."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+        if share.shared_with_id is not None and (
+            not request.user.is_authenticated or request.user.id != share.shared_with_id
+        ):
+            return Response(
+                {"detail": "This link is not available to this account."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         share.accessed_count += 1
         share.last_accessed_at = timezone.now()
         share.save(update_fields=["accessed_count", "last_accessed_at"])
         obj = share.file
+        if obj.classification != SharedFile.Classification.PUBLIC:
+            return Response(
+                {"detail": "Classified files cannot be retrieved with an open link."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         if obj.scan_status == SharedFile.ScanStatus.INFECTED:
             return Response(
                 {"detail": "This file is blocked because it failed a malware scan."},
@@ -329,7 +386,7 @@ class FileVersionListView(APIView):
 
     def get(self, request, pk):
         obj = SharedFile.objects.filter(pk=pk, is_deleted=False).first()
-        if obj is None:
+        if obj is None or not can_access_classification(request.user, obj.classification):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         if obj.owner_id != request.user.id and not _is_admin(request.user):
             share = _active_shares().filter(file=obj, shared_with=request.user).first()
@@ -343,6 +400,8 @@ class FileVersionListView(APIView):
 
     def post(self, request, pk):
         obj = get_object_or_404(SharedFile, pk=pk, is_deleted=False)
+        if not can_access_classification(request.user, obj.classification):
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         if obj.owner_id != request.user.id and not _is_admin(request.user):
             return Response(
                 {"detail": "Only the owner can upload a new version."},
@@ -380,6 +439,8 @@ class FileVersionRestoreView(APIView):
 
     def post(self, request, pk, version):
         obj = get_object_or_404(SharedFile, pk=pk, is_deleted=False)
+        if not can_access_classification(request.user, obj.classification):
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         if obj.owner_id != request.user.id and not _is_admin(request.user):
             return Response(
                 {"detail": "Only the owner can restore a version."},

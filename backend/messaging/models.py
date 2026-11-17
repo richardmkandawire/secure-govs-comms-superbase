@@ -63,6 +63,11 @@ class Participant(models.Model):
 
 class Message(models.Model):
     """A message inside a conversation, or in a channel (both supported)."""
+    class Classification(models.TextChoices):
+        PUBLIC = "PUBLIC", "Public"
+        RESTRICTED = "RESTRICTED", "Restricted"
+        CONFIDENTIAL = "CONFIDENTIAL", "Confidential"
+
     conversation = models.ForeignKey(
         Conversation,
         on_delete=models.CASCADE,
@@ -103,6 +108,10 @@ class Message(models.Model):
     signature = models.CharField(max_length=512, blank=True, null=True)
     encryption_key_id = models.CharField(max_length=100, blank=True, null=True)  # Key ID used for encryption
     is_encrypted = models.BooleanField(default=False)  # Whether message uses E2E encryption
+    classification = models.CharField(
+        max_length=20, choices=Classification.choices, default=Classification.PUBLIC
+    )
+    is_official_record = models.BooleanField(default=False)
     pinned = models.BooleanField(default=False)
     edited = models.BooleanField(default=False)
     edited_at = models.DateTimeField(null=True, blank=True)
@@ -116,6 +125,34 @@ class Message(models.Model):
 
     def __str__(self):
         return f"Message from {self.sender.username}"
+
+
+class OfficialRecord(models.Model):
+    """Immutable archive snapshot containing ciphertext and non-content metadata."""
+    message_id_snapshot = models.PositiveBigIntegerField(unique=True)
+    conversation_id_snapshot = models.PositiveBigIntegerField()
+    sender_username = models.CharField(max_length=150)
+    classification = models.CharField(max_length=20, choices=Message.Classification.choices)
+    encrypted_payload = models.TextField()
+    created_at_snapshot = models.DateTimeField()
+    archived_at = models.DateTimeField()
+    previous_hash = models.CharField(max_length=64, blank=True, default="")
+    chain_hash = models.CharField(max_length=64, unique=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Official records are immutable.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        raise ValidationError("Official records cannot be deleted.")
 
 
 class Attachment(models.Model):

@@ -12,6 +12,7 @@ from .views import (
     MessageReactionView,
     MessageSearchView,
     MessageStarView,
+    OfficialRecordListView,
 )
 from .notification_views import NotificationListView, NotificationMarkReadView
 
@@ -27,6 +28,7 @@ urlpatterns = [
     path("messages/<int:message_id>/pin/", MessagePinView.as_view()),
     path("attachments/<int:attachment_id>/", AttachmentDownloadView.as_view()),
     path("search/", MessageSearchView.as_view()),
+    path("records/", OfficialRecordListView.as_view()),
     path("notifications/", NotificationListView.as_view()),
     path("notifications/read/", NotificationMarkReadView.as_view()),
 ]

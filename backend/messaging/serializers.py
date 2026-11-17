@@ -69,8 +69,8 @@ class MessageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Message
-        fields = ("id", "sender", "body", "created_at", "attachments", "read_by", "reactions", "reply_to", "edited", "edited_at", "deleted", "deleted_at", "pinned", "is_starred", "is_encrypted", "encrypted_payload", "encryption_key_id")
-        read_only_fields = ("id", "sender", "created_at", "attachments", "read_by", "reactions", "reply_to", "edited", "edited_at", "deleted", "deleted_at", "pinned", "is_starred", "is_encrypted", "encrypted_payload", "encryption_key_id")
+        fields = ("id", "sender", "body", "created_at", "attachments", "read_by", "reactions", "reply_to", "edited", "edited_at", "deleted", "deleted_at", "pinned", "is_starred", "is_encrypted", "encrypted_payload", "encryption_key_id", "classification", "is_official_record")
+        read_only_fields = ("id", "sender", "created_at", "attachments", "read_by", "reactions", "reply_to", "edited", "edited_at", "deleted", "deleted_at", "pinned", "is_starred", "is_encrypted", "encrypted_payload", "encryption_key_id", "classification", "is_official_record")
 
     def get_read_by(self, obj):
         """Returns a list of usernames who have read this message."""

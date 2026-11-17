@@ -117,9 +117,9 @@ class User(AbstractUser):
 
     # Fields from your ERD (Clearance and Biometrics)
     CLEARANCE_CHOICES = (
-        ('LOW', 'Low'),
-        ('MEDIUM', 'Medium'),
-        ('HIGH', 'High'),
+        ('LOW', 'Public'),
+        ('MEDIUM', 'Restricted'),
+        ('HIGH', 'Confidential'),
     )
     clearance_level = models.CharField(max_length=10, choices=CLEARANCE_CHOICES, default='LOW')
     is_biometric_verified = models.BooleanField(default=False)

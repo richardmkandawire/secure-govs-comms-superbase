@@ -2,7 +2,7 @@ from django.urls import path
 
 from .email_verification import ResendVerificationView, VerifyEmailView
 from .biometric_views import BiometricTimeoutView, BiometricVerifyView
-from .encryption_views import EncryptionKeyListView, UserPublicKeyView
+from .encryption_views import EncryptionKeyListView, EncryptionKeyRevokeView, UserPublicKeyView
 from .face_views import FaceChallengeView, FaceEnrollView, FaceVerifyView
 from .ip_whitelist_views import IPWhitelistDetailView, IPWhitelistListView
 from .mfa_views import (
@@ -113,6 +113,7 @@ urlpatterns = [
     path("organizations/<int:org_id>/members/<int:member_id>/", OrganizationMemberDetailView.as_view()),
 
     path("encryption/keys/", EncryptionKeyListView.as_view()),
+    path("encryption/keys/<str:key_id>/revoke/", EncryptionKeyRevokeView.as_view()),
     path("encryption/keys/<int:user_id>/public/", UserPublicKeyView.as_view()),
     path("security/ip-whitelist/", IPWhitelistListView.as_view()),
     path("security/ip-whitelist/<int:whitelist_id>/", IPWhitelistDetailView.as_view()),

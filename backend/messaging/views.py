@@ -12,8 +12,10 @@ from rest_framework.views import APIView
 
 from accounts.permissions import IsVerifiedUser, module_permission
 from audit.utils import log_event
-from .models import Attachment, Conversation, Message, MessageReaction, Participant, StarredMessage
+from security.classification import accessible_classifications, can_access_classification
+from .models import Attachment, Conversation, Message, MessageReaction, OfficialRecord, Participant, StarredMessage
 from .notifications import broadcast_message, notify_conversation
+from .records import archive_official_message, verify_official_record_chain
 from .serializers import (
     ConversationCreateSerializer,
     ConversationSerializer,
@@ -40,6 +42,16 @@ def conversation_for_user(user, pk):
     return get_object_or_404(Conversation.objects.filter(memberships__user=user), pk=pk)
 
 
+def message_for_user(user, message_id):
+    return get_object_or_404(
+        Message.objects.filter(
+            conversation__memberships__user=user,
+            classification__in=accessible_classifications(user),
+        ).select_related("conversation", "sender"),
+        pk=message_id,
+    )
+
+
 class ConversationListCreateView(APIView):
     permission_classes = [IsVerifiedUser, module_permission("messaging")]
 
@@ -49,7 +61,13 @@ class ConversationListCreateView(APIView):
             Conversation.objects.filter(memberships__user=me)
             .select_related("created_by")
             .prefetch_related("memberships")
-            .annotate(last_from_others=Max("messages__created_at", filter=~Q(messages__sender=me)))
+            .annotate(last_from_others=Max(
+                "messages__created_at",
+                filter=(
+                    ~Q(messages__sender=me)
+                    & Q(messages__classification__in=accessible_classifications(me))
+                ),
+            ))
             .order_by("-updated_at")[:100]
         )
         read_at = dict(
@@ -117,7 +135,8 @@ class MessageListCreateView(APIView):
     def get(self, request, pk):
         conv = conversation_for_user(request.user, pk)
         latest = (
-            conv.messages.select_related("sender")
+            conv.messages.filter(classification__in=accessible_classifications(request.user))
+            .select_related("sender")
             .prefetch_related("attachments")
             .order_by("-created_at")[:200]
         )
@@ -157,6 +176,30 @@ class MessageListCreateView(APIView):
             str(request.data.get("is_encrypted", "")).strip().lower() in {"1", "true", "yes", "on"}
             and bool(encrypted_payload)
         )
+        classification = str(request.data.get("classification", Message.Classification.PUBLIC)).upper()
+        allowed_classifications = [value for value, _label in Message.Classification.choices]
+        if classification not in allowed_classifications:
+            return Response({"detail": "Invalid classification."}, status=status.HTTP_400_BAD_REQUEST)
+        if not can_access_classification(request.user, classification):
+            return Response(
+                {"detail": "Your clearance does not allow this classification."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        is_official_record = str(request.data.get("is_official_record", "")).lower() in {
+            "1", "true", "yes", "on",
+        }
+        if classification != Message.Classification.PUBLIC and (
+            not is_encrypted or files
+        ):
+            return Response(
+                {"detail": "Restricted and confidential messages must be encrypted and cannot include unencrypted attachments."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if is_official_record and (not is_encrypted or not encrypted_payload or files):
+            return Response(
+                {"detail": "Official records must contain an encrypted message and no unencrypted attachments."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not body and not files and not encrypted_payload:
             return Response(
                 {"detail": "Add a message or a file."},
@@ -172,7 +215,10 @@ class MessageListCreateView(APIView):
         reply_to = None
         if reply_to_id:
             reply_to = get_object_or_404(
-                Message.objects.filter(conversation=conv),
+                Message.objects.filter(
+                    conversation=conv,
+                    classification__in=accessible_classifications(request.user),
+                ),
                 pk=reply_to_id,
             )
 
@@ -185,7 +231,11 @@ class MessageListCreateView(APIView):
             encrypted_payload=encrypted_payload if is_encrypted else "",
             encrypted_body=encrypted_payload if is_encrypted else "",
             encryption_key_id=encryption_key_id if is_encrypted else None,
+            classification=classification,
+            is_official_record=is_official_record,
         )
+        if is_official_record:
+            archive_official_message(msg)
         for f in files:
             Attachment.objects.create(
                 message=msg, file=f, original_name=f.name,
@@ -196,6 +246,7 @@ class MessageListCreateView(APIView):
         log_event(
             request, "message_sent", user=request.user,
             conversation_id=conv.id, message_id=msg.id, attachment_count=len(files),
+            classification=classification, official_record=is_official_record,
         )
 
         payload = MessageSerializer(msg).data
@@ -211,7 +262,10 @@ class AttachmentDownloadView(APIView):
             Attachment.objects.select_related("message__conversation"),
             pk=attachment_id,
         )
-        if not att.message.conversation.memberships.filter(user=request.user).exists():
+        if (
+            not att.message.conversation.memberships.filter(user=request.user).exists()
+            or not can_access_classification(request.user, att.message.classification)
+        ):
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         return FileResponse(
             att.file.open("rb"),
@@ -231,7 +285,11 @@ class MessageSearchView(APIView):
 
         convs = Conversation.objects.filter(memberships__user=request.user)
         msgs = (
-            Message.objects.filter(conversation__in=convs, body__icontains=q)
+            Message.objects.filter(
+                conversation__in=convs,
+                body__icontains=q,
+                classification__in=accessible_classifications(request.user),
+            )
             .select_related("sender", "conversation")
             .order_by("-created_at")[:50]
         )
@@ -257,10 +315,7 @@ class MessageReactionView(APIView):
     permission_classes = [IsVerifiedUser, module_permission("messaging")]
 
     def post(self, request, message_id):
-        msg = get_object_or_404(
-            Message.objects.select_related("conversation"),
-            pk=message_id,
-        )
+        msg = message_for_user(request.user, message_id)
         if not msg.conversation.memberships.filter(user=request.user).exists():
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -310,10 +365,7 @@ class MessageEditView(APIView):
     EDIT_WINDOW_MINUTES = 5
 
     def patch(self, request, message_id):
-        msg = get_object_or_404(
-            Message.objects.select_related("conversation"),
-            pk=message_id,
-        )
+        msg = message_for_user(request.user, message_id)
 
         if msg.sender != request.user:
             return Response({"detail": "You can only edit your own messages."}, status=status.HTTP_403_FORBIDDEN)
@@ -361,10 +413,7 @@ class MessageDeleteView(APIView):
     permission_classes = [IsVerifiedUser, module_permission("messaging")]
 
     def delete(self, request, message_id):
-        msg = get_object_or_404(
-            Message.objects.select_related("conversation"),
-            pk=message_id,
-        )
+        msg = message_for_user(request.user, message_id)
 
         if msg.sender != request.user:
             return Response({"detail": "You can only delete your own messages."}, status=status.HTTP_403_FORBIDDEN)
@@ -393,10 +442,7 @@ class MessageForwardView(APIView):
     permission_classes = [IsVerifiedUser, module_permission("messaging")]
 
     def post(self, request, message_id):
-        original_msg = get_object_or_404(
-            Message.objects.select_related("conversation"),
-            pk=message_id,
-        )
+        original_msg = message_for_user(request.user, message_id)
 
         if not original_msg.conversation.memberships.filter(user=request.user).exists():
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -417,6 +463,7 @@ class MessageForwardView(APIView):
             conversation=target_conv,
             sender=request.user,
             body=forwarded_body,
+            classification=original_msg.classification,
         )
 
         log_event(
@@ -438,10 +485,7 @@ class MessageStarView(APIView):
     permission_classes = [IsVerifiedUser, module_permission("messaging")]
 
     def post(self, request, message_id):
-        msg = get_object_or_404(
-            Message.objects.select_related("conversation"),
-            pk=message_id,
-        )
+        msg = message_for_user(request.user, message_id)
         if not msg.conversation.memberships.filter(user=request.user).exists():
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -468,10 +512,7 @@ class MessagePinView(APIView):
     permission_classes = [IsVerifiedUser, module_permission("messaging")]
 
     def post(self, request, message_id):
-        msg = get_object_or_404(
-            Message.objects.select_related("conversation"),
-            pk=message_id,
-        )
+        msg = message_for_user(request.user, message_id)
         if not msg.conversation.memberships.filter(user=request.user).exists():
             return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -490,3 +531,36 @@ class MessagePinView(APIView):
             "pinned": msg.pinned,
         })
         return Response({"detail": f"Message {action}."})
+
+
+class OfficialRecordListView(APIView):
+    permission_classes = [IsVerifiedUser, module_permission("messaging")]
+
+    def get(self, request):
+        if not (request.user.is_superuser or request.user.role in {"admin", "dept_head"}):
+            return Response(
+                {"detail": "Only administrators and department heads can access the records archive."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        chain_verified = verify_official_record_chain(
+            OfficialRecord.objects.order_by("id").iterator(chunk_size=1000)
+        )
+        records = list(OfficialRecord.objects.order_by("id")[:1000])
+        return Response({
+            "chain_verified": chain_verified,
+            "records": [
+                {
+                    "id": record.id,
+                    "message_id": record.message_id_snapshot,
+                    "conversation_id": record.conversation_id_snapshot,
+                    "sender": record.sender_username,
+                    "classification": record.classification,
+                    "encrypted_payload": record.encrypted_payload,
+                    "created_at": record.created_at_snapshot,
+                    "archived_at": record.archived_at,
+                    "previous_hash": record.previous_hash,
+                    "chain_hash": record.chain_hash,
+                }
+                for record in records
+            ],
+        })

@@ -13,7 +13,7 @@ class SharedFileSerializer(serializers.ModelSerializer):
         model = SharedFile
         fields = (
             "id", "owner", "original_name", "content_type", "size",
-            "description", "created_at", "shared_with_me", "is_owner",
+            "description", "created_at", "shared_with_me", "is_owner", "classification",
             "current_version", "version_count", "scan_status",
         )
         read_only_fields = fields

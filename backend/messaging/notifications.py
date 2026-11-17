@@ -2,9 +2,17 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 
 from notifications.services import create_notification
+from security.classification import can_access_classification
 
 def notify_conversation(conversation, sender, message_id):
+    from .models import Message
+
+    message = Message.objects.filter(pk=message_id).only("classification").first()
+    if message is None:
+        return
     for p in conversation.memberships.exclude(user=sender).select_related("user"):
+        if not can_access_classification(p.user, message.classification):
+            continue
         create_notification(
             user=p.user,
             kind="message",

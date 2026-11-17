@@ -20,6 +20,11 @@ def generate_share_token():
 class SharedFile(models.Model):
     """A file a user has stored for controlled sharing."""
 
+    class Classification(models.TextChoices):
+        PUBLIC = "PUBLIC", "Public"
+        RESTRICTED = "RESTRICTED", "Restricted"
+        CONFIDENTIAL = "CONFIDENTIAL", "Confidential"
+
     class ScanStatus(models.TextChoices):
         PENDING = "pending", "Pending"
         CLEAN = "clean", "Clean"
@@ -35,6 +40,9 @@ class SharedFile(models.Model):
     content_type = models.CharField(max_length=100, blank=True, default="")
     size = models.PositiveIntegerField(default=0)
     description = models.CharField(max_length=500, blank=True, default="")
+    classification = models.CharField(
+        max_length=20, choices=Classification.choices, default=Classification.PUBLIC
+    )
     is_deleted = models.BooleanField(default=False)
     current_version = models.PositiveIntegerField(default=1)
     scan_status = models.CharField(

@@ -1,5 +1,7 @@
 from pathlib import Path
 import os
+import socket
+import warnings
 from datetime import timedelta
 from dotenv import load_dotenv
 
@@ -95,26 +97,41 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 USE_SQLITE = env_bool("USE_SQLITE", False)
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_PORT = env_int("DB_PORT", 3306)
+
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.mysql",
+        "NAME": os.getenv("DB_NAME", "secure_communication_db"),
+        "USER": os.getenv("DB_USER", "comms_user"),
+        "PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "HOST": DB_HOST,
+        "PORT": str(DB_PORT),
+        "OPTIONS": {"charset": "utf8mb4"},
+    }
+}
 
 if USE_SQLITE:
-    DATABASES = {
-        "default": {
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": BASE_DIR / "db.sqlite3",
+    }
+else:
+    try:
+        with socket.create_connection((DB_HOST, DB_PORT), timeout=1):
+            pass
+    except OSError:
+        warnings.warn(
+            f"MySQL at {DB_HOST}:{DB_PORT} is unavailable; using the local SQLite "
+            f"database at {BASE_DIR / 'db.sqlite3'}. SQLite data will not sync with MySQL.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        DATABASES["default"] = {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
         }
-    }
-else:
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.mysql",
-            "NAME": os.getenv("DB_NAME", "secure_communication_db"),
-            "USER": os.getenv("DB_USER", "comms_user"),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "localhost"),
-            "PORT": os.getenv("DB_PORT", "3306"),
-            "OPTIONS": {"charset": "utf8mb4"},
-        }
-    }
 
 AUTH_USER_MODEL = "accounts.User"
 

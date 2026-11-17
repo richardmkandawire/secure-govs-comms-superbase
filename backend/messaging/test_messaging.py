@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.core.cache import cache
 from django.test import override_settings
 from rest_framework.test import APIClient, APITestCase
@@ -6,7 +7,7 @@ from accounts.permissions import grant_permission_to_role
 from accounts.models import User
 from accounts.test_mfa import PASSWORD, login_verified
 from audit.models import AuditLog
-from .models import Conversation, Message, Participant
+from .models import Conversation, Message, OfficialRecord, Participant
 
 SECRET_TEXT = "the budget figures are 123456"
 
@@ -134,6 +135,93 @@ class MessagingTests(APITestCase):
         anna = self.clients["anna"]
         self.assertEqual(anna.post(f"/api/messaging/conversations/{pk}/messages/", {"body": "   "}, format="json").status_code, 400)
         self.assertEqual(anna.post(f"/api/messaging/conversations/{pk}/messages/", {"body": "x" * 10001}, format="json").status_code, 400)
+
+    def test_classified_messages_are_hidden_above_the_readers_clearance(self):
+        self.c.clearance_level = "HIGH"
+        self.c.save(update_fields=["clearance_level"])
+        pk = self.start(recipients=[self.b.pk, self.c.pk]).json()["id"]
+        response = self.clients["carl"].post(
+            f"/api/messaging/conversations/{pk}/messages/",
+            {
+                "encrypted_payload": '{"ct":"secret"}',
+                "is_encrypted": True,
+                "classification": "CONFIDENTIAL",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        message_id = response.json()["id"]
+
+        low_messages = self.clients["ben"].get(
+            f"/api/messaging/conversations/{pk}/messages/"
+        ).json()
+        self.assertEqual(len(low_messages), 1)
+        self.assertEqual(low_messages[0]["body"], SECRET_TEXT)
+        self.assertEqual(
+            self.clients["ben"].post(
+                f"/api/messaging/messages/{message_id}/react/",
+                {"emoji": "👍"},
+                format="json",
+            ).status_code,
+            404,
+        )
+        high_messages = self.clients["carl"].get(
+            f"/api/messaging/conversations/{pk}/messages/"
+        ).json()
+        self.assertEqual(high_messages[-1]["classification"], "CONFIDENTIAL")
+
+    def test_restricted_messages_require_encryption_and_sender_clearance(self):
+        pk = self.start(recipients=[self.b.pk, self.c.pk]).json()["id"]
+        low_response = self.clients["anna"].post(
+            f"/api/messaging/conversations/{pk}/messages/",
+            {"body": "restricted", "classification": "RESTRICTED"},
+            format="json",
+        )
+        self.assertEqual(low_response.status_code, 403)
+
+        self.c.clearance_level = "HIGH"
+        self.c.save(update_fields=["clearance_level"])
+        unencrypted = self.clients["carl"].post(
+            f"/api/messaging/conversations/{pk}/messages/",
+            {"body": "restricted", "classification": "RESTRICTED"},
+            format="json",
+        )
+        self.assertEqual(unencrypted.status_code, 400)
+
+    def test_official_records_store_ciphertext_in_a_verified_immutable_chain(self):
+        self.c.clearance_level = "HIGH"
+        self.c.save(update_fields=["clearance_level"])
+        pk = self.start(recipients=[self.b.pk, self.c.pk]).json()["id"]
+        response = self.clients["carl"].post(
+            f"/api/messaging/conversations/{pk}/messages/",
+            {
+                "encrypted_payload": '{"ct":"archived-secret"}',
+                "is_encrypted": True,
+                "classification": "CONFIDENTIAL",
+                "is_official_record": True,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        archived = OfficialRecord.objects.get(message_id_snapshot=response.json()["id"])
+        self.assertEqual(archived.encrypted_payload, '{"ct":"archived-secret"}')
+        self.assertEqual(response.json()["body"], "")
+        self.assertFalse(hasattr(archived, "body"))
+
+        archive = self.clients["carl"].get("/api/messaging/records/")
+        self.assertEqual(archive.status_code, 200)
+        self.assertTrue(archive.json()["chain_verified"])
+        self.assertEqual(len(archive.json()["records"]), 1)
+        self.assertEqual(
+            self.clients["anna"].get("/api/messaging/records/").status_code,
+            403,
+        )
+
+        archived.sender_username = "tampered"
+        with self.assertRaises(ValidationError):
+            archived.save()
+        with self.assertRaises(ValidationError):
+            archived.delete()
 
     # --- audit hygiene --------------------------------------------------------------------
     def test_audit_log_records_events_but_never_message_text(self):
