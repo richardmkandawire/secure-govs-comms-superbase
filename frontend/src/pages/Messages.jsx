@@ -20,13 +20,9 @@ import {
   ArrowBackIcon,
   SendIcon,
   MicIcon,
-  MicOffIcon,
   StopIcon,
   FiberManualRecordIcon,
   LockOpenIcon,
-  PhoneIcon,
-  VideocamIcon,
-  CallEndIcon,
 } from "../components/Icons";
 import {
   buildEncryptedPayload,
@@ -154,52 +150,6 @@ function ReactionPicker({ onSelect, onClose }) {
   );
 }
 
-function CallModal({ name, avatarName, avatarSrc, type, onClose }) {
-  const [muted, setMuted] = useState(false);
-  const [status, setStatus] = useState("Calling…");
-
-  // Simulate connection after 2 s (UI only — no WebRTC)
-  useEffect(() => {
-    const t = setTimeout(() => setStatus("Connected"), 2000);
-    return () => clearTimeout(t);
-  }, []);
-
-  const handleHangUp = () => {
-    setStatus("Call Ended");
-    setTimeout(onClose, 800);
-  };
-
-  return (
-    <div className="call-modal-overlay">
-      <div className="call-modal">
-        <p className="call-type">{type === "video" ? "Video Call" : "Voice Call"}</p>
-        <div className="call-avatar-pulse">
-          <Avatar name={avatarName} src={avatarSrc} />
-        </div>
-        <h2 className="call-name">{name}</h2>
-        <p className="call-status">{status}</p>
-        <div className="call-controls">
-          <button
-            className={`call-btn${muted ? " active" : ""}`}
-            title={muted ? "Unmute" : "Mute"}
-            onClick={() => setMuted((m) => !m)}
-          >
-            {muted ? <MicOffIcon /> : <MicIcon />}
-          </button>
-          {type === "video" && (
-            <button className="call-btn" title="Toggle Camera">
-              <VideocamIcon />
-            </button>
-          )}
-          <button className="call-btn hangup" title="End Call" onClick={handleHangUp}>
-            <CallEndIcon />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Chat({ conversation, me, meId, onBack, onRead }) {
   const id = conversation.id;
   const [messages, setMessages] = useState([]);
@@ -226,8 +176,6 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
   const [myPublicKey, setMyPublicKey] = useState(() => localStorage.getItem("e2e_public_key"));
   const [decrypted, setDecrypted] = useState({});
   const [unlocked, setUnlocked] = useState(isUnlocked());
-  const [callModal, setCallModal] = useState(null); // null | "voice" | "video"
-
   const bottom = useRef(null);
   const messageMenuRef = useRef(null);
   const fileInput = useRef(null);
@@ -738,30 +686,7 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
             </div>
           );
         })()}
-        <div className="chat-head-actions">
-          <button className="icon-btn" title="Voice call" onClick={() => setCallModal("voice")}>
-            <PhoneIcon fontSize="small" />
-          </button>
-          <button className="icon-btn" title="Video call" onClick={() => setCallModal("video")}>
-            <VideocamIcon fontSize="small" />
-          </button>
-        </div>
       </header>
-
-      {callModal && (() => {
-        const others = conversation.participants?.filter((p) => p.username !== me) || [];
-        const name = others.map(fullName).join(", ") || "You";
-        const avatarName = others[0] ? fullName(others[0]) : name;
-        return (
-          <CallModal
-            name={name}
-            avatarName={avatarName}
-            avatarSrc={others[0]?.profile_picture}
-            type={callModal}
-            onClose={() => setCallModal(null)}
-          />
-        );
-      })()}
 
       <div className="chat-body">
         {messages.length === 0 && (
