@@ -48,6 +48,7 @@ const NAV_ICONS = {
 
 export default function Home({ user, onLogout }) {
   const [me, setMe] = useState(user);
+  const [theme, setTheme] = useState(() => localStorage.getItem("securecomms-theme") === "dark" ? "dark" : "light");
   const isAdmin = me.role === "admin";
   const isDeptHead = me.role === "dept_head";
   const isStaff = me.role === "staff";
@@ -62,6 +63,11 @@ export default function Home({ user, onLogout }) {
 
   const sidebarRef = useRef(null);
   const menuBtnRef = useRef(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("securecomms-theme", theme);
+  }, [theme]);
 
   const handleProfileUpdate = useCallback((p) => {
     setMe((prev) => ({ ...prev, ...p }));
@@ -176,6 +182,17 @@ export default function Home({ user, onLogout }) {
         <header className="top">
           <button ref={menuBtnRef} className="menu-btn" onClick={() => setMenu(!menu)}>Menu</button>
           <h1>{labels[tab]}</h1>
+          <button
+            type="button"
+            className="theme-toggle"
+            onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+            aria-pressed={theme === "dark"}
+            title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+          >
+            <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
+            <span className="theme-toggle-label">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+          </button>
           <NotificationBell onOpenMessage={openMessageNotification} />
         </header>
         <div className={tab === "messages" ? "content flush" : "content"}>
