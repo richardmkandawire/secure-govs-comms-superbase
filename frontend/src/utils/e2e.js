@@ -43,6 +43,13 @@ export function isUnlocked() {
     return !!cachedPrivateKey;
 }
 
+export function forgetIdentity() {
+    cachedPrivateKey = null;
+    localStorage.removeItem(WRAPPED_PRIVATE_STORE);
+    localStorage.removeItem(PUBLIC_KEY_STORE);
+    localStorage.removeItem(KEY_ID_STORE);
+}
+
 /** Create a fresh identity, register the public half and keep the private half local. */
 export async function setupIdentity() {
     const passphrase = window.prompt(
@@ -108,13 +115,15 @@ export async function ensureIdentity() {
     return localStorage.getItem(PUBLIC_KEY_STORE);
 }
 
-/** Fetch another user's registered public key, or null when they have none. */
-export async function fetchPublicKey(userId) {
+/** Fetch all active public encryption keys for a user. */
+export async function fetchPublicKeys(userId) {
     try {
         const data = await api(`/auth/encryption/keys/${userId}/public/`);
-        return data?.key_data || null;
-    } catch {
-        return null;
+        if (Array.isArray(data?.keys)) return data.keys;
+        return data?.key_data ? [{ key_id: data.key_id, key_data: data.key_data }] : [];
+    } catch (error) {
+        if (error.status === 404) return [];
+        throw error;
     }
 }
 
@@ -126,8 +135,12 @@ function pemFromPrivate() {
  * Encrypt `text` for every participant (including the sender).
  * Returns a JSON string for `encrypted_payload`, or null when a key is missing.
  */
-export async function buildEncryptedPayload(text, participantIds, meId, myPublicKey) {
-    const resolvedMyPublicKey = myPublicKey || localStorage.getItem(PUBLIC_KEY_STORE);
+export async function buildEncryptedPayload(text, participantIds, meId) {
+    const ownKeys = await api("/auth/encryption/keys/");
+    const localKeyId = publicKeyId();
+    if (!localKeyId || !ownKeys.some((key) => key.key_id === localKeyId)) {
+        throw new Error("This device's encryption key has been revoked. Set up a new encryption identity.");
+    }
     const aesKey = await generateAESKey();
     const ct = await encryptAES(text, aesKey);
 
@@ -136,13 +149,17 @@ export async function buildEncryptedPayload(text, participantIds, meId, myPublic
 
     const keys = {};
     for (const id of allRecipientIds) {
-        const isMe = String(id) === String(meId);
-        const publicKey = isMe ? resolvedMyPublicKey : await fetchPublicKey(id);
-        if (!publicKey) {
-            console.warn(`[E2E] Missing public key for recipient ID ${id} (isMe: ${isMe})`);
+        const recipientKeys = String(id) === String(meId)
+            ? ownKeys
+            : await fetchPublicKeys(id);
+        if (!recipientKeys.length) {
+            console.warn(`[E2E] Missing public key for recipient ID ${id}`);
             return null;
         }
-        keys[String(id)] = await encryptMessage(aesKey, publicKey);
+        keys[String(id)] = {};
+        for (const key of recipientKeys) {
+            keys[String(id)][key.key_id] = await encryptMessage(aesKey, key.key_data);
+        }
     }
 
     return JSON.stringify({ v: 1, alg: "AES-GCM/RSA-OAEP", ct, keys });
@@ -155,7 +172,10 @@ export async function readEncryptedPayload(payload, meId) {
     try {
         const parsed = JSON.parse(payload);
         if (!parsed || !parsed.keys || !parsed.ct) return null;
-        const wrapped = parsed.keys[meId] ?? parsed.keys[String(meId)] ?? parsed.keys[Number(meId)];
+        const recipientKeys = parsed.keys[meId] ?? parsed.keys[String(meId)] ?? parsed.keys[Number(meId)];
+        const wrapped = typeof recipientKeys === "string"
+            ? recipientKeys
+            : recipientKeys?.[publicKeyId()];
         if (!wrapped) {
             console.warn(`[E2E] Message was not encrypted for user ID ${meId}`);
             return null;

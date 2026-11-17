@@ -38,6 +38,7 @@ function ScanBadge({ status }) {
 function Upload({ onDone }) {
     const [file, setFile] = useState(null);
     const [description, setDescription] = useState("");
+    const [classification, setClassification] = useState("PUBLIC");
     const [msg, setMsg] = useState({ ok: true, text: "" });
     const [busy, setBusy] = useState(false);
 
@@ -50,9 +51,11 @@ function Upload({ onDone }) {
             const form = new FormData();
             form.append("file", file);
             if (description.trim()) form.append("description", description.trim());
+            form.append("classification", classification);
             await api("/files/", { method: "POST", body: form, isForm: true });
             setFile(null);
             setDescription("");
+            setClassification("PUBLIC");
             setMsg({ ok: true, text: "File uploaded." });
             onDone();
         } catch (err) {
@@ -72,6 +75,13 @@ function Upload({ onDone }) {
                 </label>
                 <label>Description (optional)
                     <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} placeholder="What is this file?" />
+                </label>
+                <label>Classification
+                    <select value={classification} onChange={(e) => setClassification(e.target.value)}>
+                        <option value="PUBLIC">Public</option>
+                        <option value="RESTRICTED">Restricted</option>
+                        <option value="CONFIDENTIAL">Confidential</option>
+                    </select>
                 </label>
             </div>
             {msg.text && <p className={msg.ok ? "notice" : "error"}>{msg.text}</p>}
@@ -346,13 +356,13 @@ export default function Files() {
 
             <section className="panel">
                 <h2><DescriptionIcon fontSize="small" /> Secure files</h2>
-                <p className="hint">Files you own and files shared with you. View-only shares cannot be downloaded.</p>
+                <p className="hint">Files above your clearance are hidden. View-only shares cannot be downloaded.</p>
                 {error && <p className="error">{error}</p>}
                 {files && files.length === 0 && <p className="hint">No files yet. Upload one above.</p>}
                 {files && files.length > 0 && (
                     <div className="tablewrap">
                         <table>
-                            <thead><tr><th>Name</th><th>Size</th><th>Scan</th><th>Owner</th><th>Added</th><th></th></tr></thead>
+                            <thead><tr><th>Name</th><th>Classification</th><th>Size</th><th>Scan</th><th>Owner</th><th>Added</th><th></th></tr></thead>
                             <tbody>
                                 {files.map((f) => (
                                     <tr key={f.id}>
@@ -361,6 +371,7 @@ export default function Files() {
                                             {f.shared_with_me && <span className="hint"> · shared with you <LockIcon fontSize="inherit" /></span>}
                                             {f.description && <div className="hint">{f.description}</div>}
                                         </td>
+                                        <td>{f.classification}</td>
                                         <td>{sizeLabel(f.size)}</td>
                                         <td><ScanBadge status={f.scan_status} /></td>
                                         <td>{f.is_owner ? "You" : f.owner}</td>

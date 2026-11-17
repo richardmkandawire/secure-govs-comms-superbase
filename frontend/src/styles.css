@@ -1496,6 +1496,20 @@ ul {
   }
 }
 
+.shared-phrase-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+}
+
+.shared-phrase-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .modal.snapchat-compose {
   background: #fff;
   max-width: 460px;

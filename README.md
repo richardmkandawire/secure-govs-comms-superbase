@@ -157,6 +157,12 @@ Configure the environment variables in `.env`, including:
 
 Create the MySQL database and database user, ensuring that their credentials match your environment configuration.
 
+MySQL is used by default. If its host and port are unreachable when Django starts,
+the backend warns and uses `backend/db.sqlite3` instead. Set `USE_SQLITE=true` to
+force SQLite even when MySQL is available. SQLite and MySQL are separate databases;
+data written to one is not copied to the other. When switching back to MySQL, the
+MySQL service must be running and its database must be migrated.
+
 Generate a Fernet encryption key using:
 
 ```powershell
@@ -257,6 +263,33 @@ The notification API supports:
 - `PATCH /api/notifications/preferences/` – Update notification preferences.
 
 Security notifications remain enabled even when message and account approval notifications are disabled.
+
+### Classification and Official Records
+
+Messages and shared files may be classified as Public, Restricted or Confidential.
+User clearance maps to the existing `LOW`, `MEDIUM` and `HIGH` values respectively.
+The API hides content above the requesting user's clearance and checks clearance
+before message reads, attachments, file downloads and shares. Restricted and
+Confidential messages must use end-to-end encryption; unencrypted attachments are
+not accepted on those messages. Classified files cannot be shared with open links.
+
+An encrypted message can be marked as an official record. The archive keeps a
+ciphertext snapshot and metadata in a chained HMAC integrity log; it does not store
+the message plaintext. Administrators and department heads can inspect the archive
+at `GET /api/messaging/records/`. The endpoint verifies the chain and returns up to
+1,000 records. The assignment card does not provide a concrete records-retention
+schedule, so the application does not automatically delete archived records; the
+records authority must approve and configure retention before production use.
+Protect and preserve `DJANGO_SECRET_KEY`, which is used to verify the archive chain.
+
+### Encryption Device Revocation
+
+Each registered browser encryption identity has its own public-key fingerprint.
+Users can revoke an identity from Settings → Encryption devices, or through
+`DELETE /api/auth/encryption/keys/<key_id>/revoke/`. New encrypted messages are
+wrapped only for active device keys, so a revoked device cannot decrypt messages
+sent after revocation. Revocation does not erase plaintext or keys already held by
+that device.
 
 ## Testing
 

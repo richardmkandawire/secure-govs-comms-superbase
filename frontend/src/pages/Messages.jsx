@@ -172,10 +172,16 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
   const [secure, setSecure] = useState(false);
   const [secureMode, setSecureMode] = useState("phrase"); // "phrase" | "device"
   const [phrase, setPhrase] = useState("");
+  const [phraseMessage, setPhraseMessage] = useState(null);
+  const [phraseInput, setPhraseInput] = useState("");
+  const [phraseError, setPhraseError] = useState("");
+  const [phraseBusy, setPhraseBusy] = useState(false);
   const [secureMenu, setSecureMenu] = useState(false);
   const [myPublicKey, setMyPublicKey] = useState(() => localStorage.getItem("e2e_public_key"));
   const [decrypted, setDecrypted] = useState({});
   const [unlocked, setUnlocked] = useState(isUnlocked());
+  const [classification, setClassification] = useState("PUBLIC");
+  const [officialRecord, setOfficialRecord] = useState(false);
   const bottom = useRef(null);
   const messageMenuRef = useRef(null);
   const fileInput = useRef(null);
@@ -400,25 +406,41 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
     }
   }
 
-  async function unlockWithPhrase(message) {
-    const entered = window.prompt("Enter the shared phrase that came with this message:");
-    if (!entered) return;
-    const plain = await readPassphrasePayload(message.encrypted_payload, entered);
-    if (plain == null) {
-      setError("That phrase did not decrypt this message.");
-      return;
-    }
-    rememberedPhraseRef.current = entered;
-    const batch = { [message.id]: plain };
-    // Try decrypting any other passphrase messages in this thread with the same phrase
-    for (const other of messages) {
-      if (other.id !== message.id && other.is_encrypted && isPassphrasePayload(other.encrypted_payload)) {
-        const otherPlain = await readPassphrasePayload(other.encrypted_payload, entered);
-        if (otherPlain != null) batch[other.id] = otherPlain;
+  function unlockWithPhrase(message) {
+    setPhraseMessage(message);
+    setPhraseInput("");
+    setPhraseError("");
+  }
+
+  async function submitPhrase(event) {
+    event.preventDefault();
+    if (!phraseMessage || !phraseInput || phraseBusy) return;
+
+    setPhraseBusy(true);
+    setPhraseError("");
+    try {
+      const plain = await readPassphrasePayload(phraseMessage.encrypted_payload, phraseInput);
+      if (plain == null) {
+        setPhraseError("That phrase did not decrypt this message.");
+        return;
       }
+      rememberedPhraseRef.current = phraseInput;
+      const batch = { [phraseMessage.id]: plain };
+      for (const other of messages) {
+        if (other.id !== phraseMessage.id && other.is_encrypted && isPassphrasePayload(other.encrypted_payload)) {
+          const otherPlain = await readPassphrasePayload(other.encrypted_payload, phraseInput);
+          if (otherPlain != null) batch[other.id] = otherPlain;
+        }
+      }
+      setDecrypted((prev) => ({ ...prev, ...batch }));
+      setPhraseMessage(null);
+      setPhraseInput("");
+      setPhraseError("");
+    } catch (e) {
+      setPhraseError(e.message || "Could not decrypt this message. Please try again.");
+    } finally {
+      setPhraseBusy(false);
     }
-    setDecrypted((prev) => ({ ...prev, ...batch }));
-    setError("");
   }
 
   async function unlockMessages() {
@@ -449,6 +471,14 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
     setError("");
     try {
       let body = text.trim();
+      if (classification !== "PUBLIC" && (!secure || files.length > 0)) {
+        setError("Restricted and confidential messages must be encrypted and cannot include unencrypted attachments.");
+        return;
+      }
+      if (officialRecord && (!secure || !body || files.length > 0)) {
+        setError("Official records must be an encrypted message with no unencrypted attachments.");
+        return;
+      }
       if (quotedMessages.length > 0) {
         const quotes = quotedMessages.map(q => `> ${q.sender}: ${q.body}`).join("\n");
         body = `${quotes}\n\n${body}`;
@@ -466,8 +496,7 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
         form.append("encryption_key_id", "passphrase-v1");
       } else if (secure) {
         const participantIds = (conversation.participants || []).map((p) => p.id);
-        const resolvedPub = myPublicKey || localStorage.getItem("e2e_public_key");
-        const payload = await buildEncryptedPayload(body, participantIds, meId, resolvedPub);
+        const payload = await buildEncryptedPayload(body, participantIds, meId);
         if (!payload) {
           setError("Secure mode needs a registered public key for every participant.");
           return;
@@ -478,6 +507,8 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
       } else if (body) {
         form.append("body", body);
       }
+      form.append("classification", classification);
+      if (officialRecord) form.append("is_official_record", "true");
       files.forEach((f) => form.append("attachments", f));
       if (replyToMsg) form.append("reply_to_id", replyToMsg.id);
       const res = await api(`/messaging/conversations/${id}/messages/`, {
@@ -492,6 +523,7 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
       setFiles([]);
       setReplyToMsg(null);
       setQuotedMessages([]);
+      setOfficialRecord(false);
       if (fileInput.current) fileInput.current.value = "";
       if (!wsConnected) await load();
     } catch (e) {
@@ -782,6 +814,12 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
               )}
             </div>
             <div className="bubble">
+              {(m.classification !== "PUBLIC" || m.is_official_record) && (
+                <small className="hint">
+                  {m.classification}
+                  {m.is_official_record ? " · Official record" : ""}
+                </small>
+              )}
               {m.reply_to && (
                 <div className="reply-preview">
                   <small><ReplyIcon fontSize="inherit" /> Replying to {m.reply_to.sender}:</small>
@@ -899,6 +937,27 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
         </div>
       )}
 
+      <div className="secure-bar">
+        <label>Classification
+          <select value={classification} onChange={(e) => setClassification(e.target.value)}>
+            <option value="PUBLIC">Public</option>
+            <option value="RESTRICTED">Restricted</option>
+            <option value="CONFIDENTIAL">Confidential</option>
+          </select>
+        </label>
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={officialRecord}
+            onChange={(e) => setOfficialRecord(e.target.checked)}
+          />
+          <span>Archive as official record</span>
+        </label>
+        {(classification !== "PUBLIC" || officialRecord) && (
+          <small className="hint">Use end-to-end encryption. Attachments are not included in the archive.</small>
+        )}
+      </div>
+
       {files.length > 0 && (
         <div className="chips">
           {files.map((f, i) => (
@@ -1001,6 +1060,68 @@ function Chat({ conversation, me, meId, onBack, onRead }) {
                 ))}
               </ul>
             </div>
+          </div>
+        </div>
+      )}
+
+      {phraseMessage && (
+        <div
+          className="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !phraseBusy) {
+              setPhraseMessage(null);
+              setPhraseInput("");
+              setPhraseError("");
+            }
+          }}
+        >
+          <div className="modal" role="dialog" aria-modal="true" aria-labelledby="shared-phrase-title">
+            <header className="modal-head">
+              <h2 id="shared-phrase-title">Decrypt message</h2>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  setPhraseMessage(null);
+                  setPhraseInput("");
+                  setPhraseError("");
+                }}
+                disabled={phraseBusy}
+                aria-label="Close"
+              >
+                <CloseIcon fontSize="small" />
+              </button>
+            </header>
+            <form className="shared-phrase-form" onSubmit={submitPhrase}>
+              <label htmlFor="shared-message-phrase">Enter the shared phrase for this message</label>
+              <input
+                id="shared-message-phrase"
+                type="password"
+                value={phraseInput}
+                onChange={(e) => setPhraseInput(e.target.value)}
+                autoComplete="off"
+                autoFocus
+                disabled={phraseBusy}
+              />
+              {phraseError && <p className="error" role="alert">{phraseError}</p>}
+              <div className="shared-phrase-actions">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setPhraseMessage(null);
+                    setPhraseInput("");
+                    setPhraseError("");
+                  }}
+                  disabled={phraseBusy}
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={!phraseInput || phraseBusy}>
+                  {phraseBusy ? "Decrypting…" : "Decrypt"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1131,6 +1252,58 @@ function NewMessageModal({ onCreated, onClose }) {
   );
 }
 
+function OfficialRecordArchive() {
+  const [archive, setArchive] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = useCallback(() => {
+    api("/messaging/records/")
+      .then(setArchive)
+      .catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div className="settings">
+      <section className="panel">
+        <h2>Official records archive</h2>
+        <p className="hint">The archive stores encrypted message snapshots and a tamper-evident hash chain. It does not expose plaintext to the server.</p>
+        {error && <p className="error">{error}</p>}
+        {archive && (
+          <>
+            <p className={archive.chain_verified ? "notice" : "error"}>
+              {archive.chain_verified ? "Archive integrity verified." : "Archive integrity check failed."}
+            </p>
+            {archive.records.length === 0 && <p className="hint">No official records have been archived.</p>}
+            {archive.records.length > 0 && (
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr><th>Sender</th><th>Classification</th><th>Recorded</th><th>Hash</th></tr>
+                  </thead>
+                  <tbody>
+                    {archive.records.map((record) => (
+                      <tr key={record.id}>
+                        <td>{record.sender}</td>
+                        <td>{record.classification}</td>
+                        <td>{when(record.archived_at)}</td>
+                        <td title={record.chain_hash}>{record.chain_hash.slice(0, 16)}…</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {archive.records.length === 1000 && <p className="hint">Showing the first 1,000 records. Integrity is checked across the complete archive.</p>}
+          </>
+        )}
+        <button type="button" className="secondary" onClick={load}>Refresh archive</button>
+      </section>
+    </div>
+  );
+}
+
 export default function Messages({ user, initial, onChanged }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState("");
@@ -1176,6 +1349,15 @@ export default function Messages({ user, initial, onChanged }) {
           </div>
           <button className="small" onClick={() => setShowNewModal(true)}>New Chat</button>
         </div>
+        {(user.is_superuser || ["admin", "dept_head"].includes(user.role)) && (
+          <button
+            type="button"
+            className="small secondary"
+            onClick={() => setView({ name: "records" })}
+          >
+            Official records archive
+          </button>
+        )}
         <SearchBar
           onPick={(convId) => {
             const target = items?.find((c) => c.id === convId);
@@ -1225,7 +1407,9 @@ export default function Messages({ user, initial, onChanged }) {
       </aside>
 
       <section className="chat-main">
-        {view.name === "thread" ? (
+        {view.name === "records" ? (
+          <OfficialRecordArchive />
+        ) : view.name === "thread" ? (
           <Chat
             key={view.conversation.id}
             conversation={view.conversation}

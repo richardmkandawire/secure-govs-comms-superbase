@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./apiClient";
 import { when } from "./Messages";
+import { forgetIdentity, publicKeyId } from "../utils/e2e";
 import {
   EmailIcon,
   PhoneIcon,
@@ -596,6 +597,65 @@ function SMSOTPSetup({ onDone }) {
 }
 
 /* ---------------- Active sessions ---------------- */
+function EncryptionDevices() {
+  const [devices, setDevices] = useState(null);
+  const [msg, setMsg] = useState({ ok: true, text: "" });
+  const [busy, setBusy] = useState("");
+
+  const load = useCallback(() => {
+    api("/auth/encryption/keys/")
+      .then(setDevices)
+      .catch((e) => setMsg({ ok: false, text: e.message }));
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function revoke(device) {
+    if (!window.confirm(`Revoke encryption key ${device.key_id.slice(0, 12)}…? This device will not be able to decrypt messages sent after revocation.`)) return;
+    setBusy(device.key_id);
+    setMsg({ ok: true, text: "" });
+    try {
+      await api(`/auth/encryption/keys/${encodeURIComponent(device.key_id)}/revoke/`, { method: "DELETE" });
+      if (device.key_id === publicKeyId()) forgetIdentity();
+      setMsg({ ok: true, text: "Encryption device revoked." });
+      load();
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <section className="panel">
+      <h2><DevicesIcon fontSize="small" /> Encryption devices</h2>
+      <p className="hint">Revoking a device prevents future messages from being encrypted to its key. It does not erase messages that device already decrypted.</p>
+      {!devices && <p className="hint">Loading...</p>}
+      {devices && devices.length === 0 && <p className="hint">No active encryption devices.</p>}
+      {devices && devices.length > 0 && (
+        <ul className="methods">
+          {devices.map((device) => (
+            <li key={device.key_id} className="row">
+              <span className="grow">
+                <DevicesIcon fontSize="small" /> Key {device.key_id.slice(0, 12)}…
+                <div className="hint">Registered {when(device.created_at)}</div>
+              </span>
+              <button
+                className="small danger"
+                disabled={busy !== ""}
+                onClick={() => revoke(device)}
+              >
+                {busy === device.key_id ? "Revoking..." : "Revoke"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Notice ok={msg.ok}>{msg.text}</Notice>
+    </section>
+  );
+}
+
 function ActiveSessions() {
   const [sessions, setSessions] = useState(null);
   const [msg, setMsg] = useState({ ok: true, text: "" });
@@ -776,6 +836,7 @@ export default function Settings({ onUpdated }) {
       <PasswordForm />
       <SecurityMethods profile={profile} onChanged={reload} />
       <MfaEnforcement role={profile.role} />
+      <EncryptionDevices />
       <ActiveSessions />
       <AccountFacts profile={profile} />
     </div>
