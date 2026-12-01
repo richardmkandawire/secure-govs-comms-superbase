@@ -56,7 +56,6 @@ INSTALLED_APPS = [
     "accounts",
     "audit",
     "messaging",
-    "notifications" ,
     "files",
     "notifications",
 ]
