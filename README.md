@@ -4,7 +4,7 @@
 
 A secure web-based communication platform designed to facilitate confidential messaging, secure file sharing, account management, organizational permissions, and administrative operations within public institutions.
 
-The platform consists of a React frontend and a Django REST Framework backend, supported by a MySQL database and WebSocket services for real-time communication.
+The platform consists of a React frontend and a Django REST Framework backend, supported by a Supabase PostgreSQL database and WebSocket services for real-time communication.
 
 ## Project Structure
 
@@ -86,7 +86,7 @@ Secure-Digital-Communication-Platform-Backend/
 - Simple JWT – Token-based authentication.
 - Django Session Authentication – Session-based authentication.
 - Django Allauth – Account and OAuth authentication.
-- MySQL – Relational database management system.
+- Supabase PostgreSQL – Managed PostgreSQL database.
 - Redis – Optional channel layer for WebSocket communication.
 
 ## System Requirements
@@ -104,7 +104,7 @@ Secure-Digital-Communication-Platform-Backend/
 - Python version supported by Django 6.1.
 - Node.js version supported by Vite 8.
 - npm.
-- MySQL Server.
+- A Supabase project for hosted PostgreSQL, or SQLite for local development.
 - Redis (optional for local single-process development).
 - Visual Studio Code or another suitable code editor.
 - Modern web browser.
@@ -149,19 +149,15 @@ Configure the environment variables in `.env`, including:
 
 - `DJANGO_SECRET_KEY`
 - `FACE_ENCRYPTION_KEY`
-- `DB_NAME`
-- `DB_USER`
-- `DB_PASSWORD`
-- `DB_HOST`
-- `DB_PORT`
+- `DATABASE_URL` (the PostgreSQL connection URI from Supabase Project Settings → Database)
 
-Create the MySQL database and database user, ensuring that their credentials match your environment configuration.
-
-MySQL is used by default. If its host and port are unreachable when Django starts,
-the backend warns and uses `backend/db.sqlite3` instead. Set `USE_SQLITE=true` to
-force SQLite even when MySQL is available. SQLite and MySQL are separate databases;
-data written to one is not copied to the other. When switching back to MySQL, the
-MySQL service must be running and its database must be migrated.
+When `DATABASE_URL` is set, Django connects to Supabase PostgreSQL using SSL. Without
+that URL, it uses the local SQLite database at `backend/db.sqlite3`; set
+`USE_SQLITE=true` to force SQLite even when a Supabase URL is present. A configured
+Supabase connection is not silently replaced with SQLite if it is unavailable.
+SQLite and Supabase are separate databases: `python manage.py migrate` creates the
+schema, but does not copy existing SQLite records into Supabase. Back up and migrate
+existing data separately before switching production traffic.
 
 Generate a Fernet encryption key using:
 
@@ -320,7 +316,7 @@ Before deploying the platform:
 1. Set `DJANGO_DEBUG=false`.
 2. Configure a strong Django secret key.
 3. Provide a valid encryption key.
-4. Configure production MySQL credentials.
+4. Configure the Supabase PostgreSQL `DATABASE_URL` and keep SSL enabled.
 5. Configure allowed hosts and HTTPS origins.
 6. Configure email services where required.
 7. Configure Redis for multi-process WebSocket deployments.
@@ -354,7 +350,7 @@ Production deployments should use HTTPS, secure cookie settings, appropriate acc
 | Project Type | Web-Based Application |
 | Frontend | React 19 |
 | Backend | Django REST Framework |
-| Database | MySQL |
+| Database | Supabase PostgreSQL |
 | Communication | REST API and WebSockets |
 | Academic Programme | Computer Science |
 

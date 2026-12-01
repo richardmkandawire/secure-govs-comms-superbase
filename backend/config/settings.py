@@ -1,8 +1,7 @@
 from pathlib import Path
 import os
-import socket
-import warnings
 from datetime import timedelta
+from urllib.parse import urlparse
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -57,8 +56,7 @@ INSTALLED_APPS = [
     "accounts",
     "audit",
     "messaging",
-    # NOTE: "files" and "notifications" are empty, unused stubs (their code lives
-    # in messaging). Remove these entries once the stubs are deleted.
+    "notifications" ,
     "files",
     "notifications",
 ]
@@ -96,42 +94,28 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
-USE_SQLITE = env_bool("USE_SQLITE", False)
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = env_int("DB_PORT", 3306)
-
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.mysql",
-        "NAME": os.getenv("DB_NAME", "secure_communication_db"),
-        "USER": os.getenv("DB_USER", "comms_user"),
-        "PASSWORD": os.getenv("DB_PASSWORD", ""),
-        "HOST": DB_HOST,
-        "PORT": str(DB_PORT),
-        "OPTIONS": {"charset": "utf8mb4"},
-    }
-}
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+USE_SQLITE = env_bool("USE_SQLITE", not bool(DATABASE_URL))
+DATABASES = {}
 
 if USE_SQLITE:
     DATABASES["default"] = {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
     }
-else:
-    try:
-        with socket.create_connection((DB_HOST, DB_PORT), timeout=1):
-            pass
-    except OSError:
-        warnings.warn(
-            f"MySQL at {DB_HOST}:{DB_PORT} is unavailable; using the local SQLite "
-            f"database at {BASE_DIR / 'db.sqlite3'}. SQLite data will not sync with MySQL.",
-            RuntimeWarning,
-            stacklevel=2,
+elif DATABASE_URL:
+    import dj_database_url
+
+    database_host = urlparse(DATABASE_URL).hostname
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,
+            ssl_require=database_host not in {"localhost", "127.0.0.1", "::1"},
         )
-        DATABASES["default"] = {
-            "ENGINE": "django.db.backends.sqlite3",
-            "NAME": BASE_DIR / "db.sqlite3",
-        }
+    }
+else:
+    raise RuntimeError("DATABASE_URL must be set unless USE_SQLITE is true.")
 
 AUTH_USER_MODEL = "accounts.User"
 
