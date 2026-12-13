@@ -12,8 +12,13 @@ def env_bool(name, default=False):
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def env_list(name, default=""):
-    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+def env_list(name, default="", fallback_name=None):
+    raw = os.getenv(name, "")
+    if not raw.strip() and fallback_name:
+        raw = os.getenv(fallback_name, "")
+    if not raw.strip():
+        raw = default
+    return [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
 
 
 def env_int(name, default):
@@ -29,7 +34,11 @@ if not SECRET_KEY:
     else:
         raise RuntimeError("DJANGO_SECRET_KEY must be set when DJANGO_DEBUG is false.")
 
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
+ALLOWED_HOSTS = env_list(
+    "DJANGO_ALLOWED_HOSTS",
+    "127.0.0.1,localhost,secure-govs-comms-backend.onrender.com",
+    fallback_name="ALLOWED_HOSTS",
+)
 
 INSTALLED_APPS = [
     "daphne",
@@ -40,7 +49,6 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.sites",
-
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "corsheaders",
@@ -52,7 +60,6 @@ INSTALLED_APPS = [
     "allauth.account",
     "allauth.socialaccount",
     "allauth.socialaccount.providers.google",
-
     "accounts",
     "audit",
     "messaging",
@@ -167,6 +174,9 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+FRONTEND_ORIGINS = env_list("FRONTEND_ORIGINS", "http://localhost:5173")
+PRIMARY_FRONTEND_URL = FRONTEND_ORIGINS[0] if FRONTEND_ORIGINS else "http://localhost:5173"
+
 CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174",
@@ -199,8 +209,8 @@ SOCIALACCOUNT_PROVIDERS = {
 ACCOUNT_LOGIN_METHODS = {"username", "email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "username*", "password1*", "password2*"]
 
-LOGIN_REDIRECT_URL = "http://localhost:5173/dashboard/"
-LOGOUT_REDIRECT_URL = "http://localhost:5173/login/"
+LOGIN_REDIRECT_URL = os.getenv("LOGIN_REDIRECT_URL", f"{PRIMARY_FRONTEND_URL}/dashboard/")
+LOGOUT_REDIRECT_URL = os.getenv("LOGOUT_REDIRECT_URL", f"{PRIMARY_FRONTEND_URL}/login/")
 
 MFA_ENFORCED = False
 
@@ -211,12 +221,10 @@ FACE_TURN_MIN_YAW = 0.25
 FACE_CONSISTENCY_THRESHOLD = 0.6
 FACE_MATCH_THRESHOLD = 0.5
 
-WEBAUTHN_RP_ID = os.getenv("WEBAUTHN_RP_ID", "localhost")
+WEBAUTHN_RP_ID = os.getenv("WEBAUTHN_RP_ID", urlparse(PRIMARY_FRONTEND_URL).hostname or "localhost")
 WEBAUTHN_RP_NAME = os.getenv("WEBAUTHN_RP_NAME", "Secure Digital Communication Platform")
-WEBAUTHN_ORIGINS = env_list("WEBAUTHN_ORIGINS", "http://localhost:5173")
+WEBAUTHN_ORIGINS = env_list("WEBAUTHN_ORIGINS", PRIMARY_FRONTEND_URL)
 OTP_TOTP_ISSUER = "SecureComms"
-
-FRONTEND_ORIGINS = env_list("FRONTEND_ORIGINS", "http://localhost:5173")
 
 # Email (password reset / email verification / OTP delivery)
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
@@ -251,8 +259,14 @@ else:
         "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
     }
 
-# Production hardening
+# Cross-site cookie & production hardening
+SESSION_COOKIE_SAMESITE = os.getenv("SESSION_COOKIE_SAMESITE", "None" if not DEBUG else "Lax")
+CSRF_COOKIE_SAMESITE = os.getenv("CSRF_COOKIE_SAMESITE", "None" if not DEBUG else "Lax")
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = False
+
 if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
