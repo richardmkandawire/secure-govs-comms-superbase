@@ -3,6 +3,7 @@ from django.contrib.auth.backends import ModelBackend
 from django.middleware.csrf import get_token
 from django_otp import DEVICE_ID_SESSION_KEY
 from rest_framework import status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,7 +13,7 @@ from audit.utils import end_session, log_event, record_login_attempt, record_ses
 from .mfa import mfa_grace_deadline, mfa_policy, mfa_state
 from .models import Department, User
 from .permissions import IsStaffOrAbove
-from .serializers import RegisterSerializer
+from .serializers import ProfileUpdateSerializer, RegisterSerializer
 
 
 def _safe_authenticate(request, username, password):
@@ -34,6 +35,30 @@ def _mfa_methods(user):
         return mfa_methods(user)
     except Exception:
         return []
+
+
+def _serialize_me(request, user):
+    deadline = mfa_grace_deadline(mfa_policy())
+    is_verified = getattr(user, "is_verified", None)
+    verified = bool(callable(is_verified) and is_verified())
+    return {
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "profile_picture": user.profile_picture.url if user.profile_picture else None,
+        "role": getattr(user, "role", None),
+        "approval_status": getattr(user, "approval_status", None),
+        "clearance_level": getattr(user, "clearance_level", None),
+        "department": user.department.name if getattr(user, "department", None) else "",
+        "department_id": user.department_id,
+        "is_active": user.is_active,
+        "mfa": mfa_state(user, verified),
+        "methods": _mfa_methods(user),
+        "email_verified": getattr(user, "email_verified", True),
+        "grace_until": deadline.isoformat() if deadline else None,
+    }
 
 
 class CsrfView(APIView):
@@ -180,28 +205,29 @@ class LogoutView(APIView):
 
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
 
     def get(self, request):
-        user = request.user
-        deadline = mfa_grace_deadline(mfa_policy())
-        is_verified = getattr(user, "is_verified", None)
-        verified = bool(callable(is_verified) and is_verified())
-        return Response(
-            {
-                "id": user.id,
-                "username": user.username,
-                "email": user.email,
-                "first_name": user.first_name,
-                "last_name": user.last_name,
-                "profile_picture": user.profile_picture.url if user.profile_picture else None,
-                "role": getattr(user, "role", None),
-                "department": user.department.name if getattr(user, "department", None) else "",
-                "mfa": mfa_state(user, verified),
-                "methods": _mfa_methods(user),
-                "email_verified": getattr(user, "email_verified", True),
-                "grace_until": deadline.isoformat() if deadline else None,
-            }
+        return Response(_serialize_me(request, request.user))
+
+    def _update(self, request, partial):
+        serializer = ProfileUpdateSerializer(
+            request.user,
+            data=request.data,
+            partial=partial,
+            context={"request": request},
         )
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        user = serializer.save()
+        log_event(request, "profile_updated", user=user)
+        return Response(_serialize_me(request, user), status=status.HTTP_200_OK)
+
+    def patch(self, request):
+        return self._update(request, partial=True)
+
+    def put(self, request):
+        return self._update(request, partial=False)
 
 
 class UserDirectoryView(APIView):
