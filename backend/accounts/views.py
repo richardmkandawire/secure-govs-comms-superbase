@@ -61,6 +61,14 @@ def _serialize_me(request, user):
     }
 
 
+def _approval_error(user):
+    if user.approval_status == User.ApprovalStatus.REJECTED:
+        return "Your registration was not approved."
+    if user.approval_status != User.ApprovalStatus.APPROVED or not user.is_active:
+        return "Your account is awaiting administrator approval."
+    return None
+
+
 class CsrfView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -126,19 +134,15 @@ class LoginView(APIView):
                     status=status.HTTP_401_UNAUTHORIZED,
                 )
 
-            if hasattr(user, "approval_status") and user.approval_status == User.ApprovalStatus.REJECTED:
-                log_event(request, "login_blocked_rejected", user=user)
-                return Response(
-                    {"detail": "Your registration was not approved."},
-                    status=status.HTTP_403_FORBIDDEN,
+            approval_error = _approval_error(user)
+            if approval_error:
+                action = (
+                    "login_blocked_rejected"
+                    if user.approval_status == User.ApprovalStatus.REJECTED
+                    else "login_blocked_pending_approval"
                 )
-
-            if not user.is_active:
-                log_event(request, "login_blocked_inactive", user=user)
-                return Response(
-                    {"detail": "Your account is awaiting administrator approval."},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+                log_event(request, action, user=user)
+                return Response({"detail": approval_error}, status=status.HTTP_403_FORBIDDEN)
 
             if hasattr(user, "email_verified") and not user.email_verified:
                 log_event(request, "login_blocked_unverified", user=user)
@@ -208,6 +212,12 @@ class MeView(APIView):
     parser_classes = [JSONParser, FormParser, MultiPartParser]
 
     def get(self, request):
+        approval_error = _approval_error(request.user)
+        if approval_error:
+            log_event(request, "session_blocked_unapproved", user=request.user)
+            end_session(request)
+            logout(request)
+            return Response({"detail": approval_error}, status=status.HTTP_403_FORBIDDEN)
         return Response(_serialize_me(request, request.user))
 
     def _update(self, request, partial):

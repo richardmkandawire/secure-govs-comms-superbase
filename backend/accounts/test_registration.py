@@ -43,6 +43,27 @@ class RegistrationTests(APITestCase):
         self.assertEqual(r.status_code, 403)
         self.assertIn("awaiting", r.json()["detail"])
 
+    def test_active_pending_user_cannot_sign_in(self):
+        self.register()
+        User.objects.filter(username="newstaff").update(is_active=True, email_verified=True)
+        r = self.login()
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("awaiting administrator approval", r.json()["detail"])
+
+    def test_existing_session_for_pending_user_is_ended(self):
+        self.register()
+        user = User.objects.get(username="newstaff")
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        client = APIClient()
+        client.force_login(user, backend="django.contrib.auth.backends.ModelBackend")
+
+        response = client.get("/api/auth/me/")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("awaiting administrator approval", response.json()["detail"])
+        self.assertEqual(client.get("/api/auth/me/").status_code, 401)
+
     def test_wrong_password_on_pending_account_reveals_nothing(self):
         self.register()
         r = self.login(password="Wrong-Passw0rd!x")
